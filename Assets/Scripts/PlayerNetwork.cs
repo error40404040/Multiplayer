@@ -78,12 +78,12 @@ public class PlayerNetwork : NetworkBehaviour
         Canvas playerCanvas = GetComponentInChildren<Canvas>();
         if (playerCanvas != null) playerCanvas.enabled = isAlive;
 
-        if (IsOwner)
-        {
-            var cc = GetComponent<CharacterController>();
-            if (cc != null) cc.enabled = isAlive;
+        var cc = GetComponent<CharacterController>();
+        if (cc != null) cc.enabled = isAlive;
 
-            if (isAlive) MoveToPoint();
+        if (IsOwner && isAlive)
+        {
+            MoveToPoint();
         }
     }
 }
