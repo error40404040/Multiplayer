@@ -5,6 +5,7 @@ using UnityEngine;
 public class ConnectionUI : MonoBehaviour
 {
     [SerializeField] private TMP_InputField _nicknameInput;
+    [SerializeField] private GameObject _menuPanel; 
 
     public static string PlayerNickname { get; private set; } = "Player";
 
@@ -12,12 +13,22 @@ public class ConnectionUI : MonoBehaviour
     {
         SaveNickname();
         NetworkManager.Singleton.StartHost();
+        HideMenu(); 
     }
 
     public void StartAsClient()
     {
         SaveNickname();
         NetworkManager.Singleton.StartClient();
+        HideMenu(); 
+    }
+
+    private void HideMenu()
+    {
+        if (_menuPanel != null)
+        {
+            _menuPanel.SetActive(false);
+        }
     }
 
     private void SaveNickname()
