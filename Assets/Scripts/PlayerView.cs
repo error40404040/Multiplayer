@@ -1,84 +1,66 @@
-using System.Collections;
-using Unity.Collections;
-using Unity.Netcode;
+using System.Collections; 
+using FishNet.Object;
 using TMPro;
 using UnityEngine;
 
 public class PlayerView : NetworkBehaviour
 {
-    [Header("Network Scripts")]
-    [SerializeField] private PlayerNetwork _playerNetwork;
-    [SerializeField] private PlayerShooting _playerShooting;
-
     [Header("Stats UI")]
     [SerializeField] private TMP_Text _nicknameText;
     [SerializeField] private TMP_Text _hpText;
     [SerializeField] private TMP_Text _ammoText;
 
-    [Header("Respawn UI")]
+    [Header("Death UI")]
     [SerializeField] private GameObject _respawnPanel;
-    [SerializeField] private TMP_Text _timerText;
+    [SerializeField] private TMP_Text _timerText;      
 
-    public override void OnNetworkSpawn()
+    private PlayerNetwork _playerNetwork;
+    private PlayerShooting _playerShooting;
+
+    private void Awake()
     {
-        _playerNetwork.Nickname.OnValueChanged += OnNicknameChanged;
-        OnNicknameChanged(default, _playerNetwork.Nickname.Value);
-
-        _playerNetwork.HP.OnValueChanged += OnHpChanged;
-        OnHpChanged(0, _playerNetwork.HP.Value);
-
-        _playerShooting.Ammo.OnValueChanged += OnAmmoChanged;
-        OnAmmoChanged(0, _playerShooting.Ammo.Value);
-
-        _playerNetwork.IsAlive.OnValueChanged += OnIsAliveChanged;
-        OnIsAliveChanged(true, _playerNetwork.IsAlive.Value);
+        _playerNetwork = GetComponent<PlayerNetwork>();
+        _playerShooting = GetComponent<PlayerShooting>();
     }
 
-    public override void OnNetworkDespawn()
+    public override void OnStartClient()
     {
-        if (_playerNetwork != null)
-        {
-            _playerNetwork.Nickname.OnValueChanged -= OnNicknameChanged;
-            _playerNetwork.HP.OnValueChanged -= OnHpChanged;
-            _playerNetwork.IsAlive.OnValueChanged -= OnIsAliveChanged;
-        }
+        base.OnStartClient();
 
         if (_playerShooting != null)
         {
-            _playerShooting.Ammo.OnValueChanged -= OnAmmoChanged;
+            _playerShooting.Ammo.OnChange += OnAmmoChanged;
+            UpdateAmmoUI(_playerShooting.Ammo.Value);
+        }
+
+        if (_playerNetwork != null)
+        {
+            _playerNetwork.IsAlive.OnChange += OnIsAliveChanged;
         }
     }
 
-    private void OnNicknameChanged(FixedString32Bytes oldValue, FixedString32Bytes newValue)
+    public override void OnStopClient()
     {
-        if (_nicknameText != null) _nicknameText.text = newValue.ToString();
+        base.OnStopClient();
+        if (_playerShooting != null) _playerShooting.Ammo.OnChange -= OnAmmoChanged;
+        if (_playerNetwork != null) _playerNetwork.IsAlive.OnChange -= OnIsAliveChanged;
     }
 
-    private void OnHpChanged(int oldValue, int newValue)
+    private void OnIsAliveChanged(bool prev, bool next, bool asServer)
     {
-        if (_hpText != null) _hpText.text = $"HP: {newValue}";
-    }
-
-    private void OnAmmoChanged(int prev, int next)
-    {
-        if (_ammoText != null) _ammoText.text = $"Ammo: {next}";
-    }
-
-    private void OnIsAliveChanged(bool prev, bool isAliveNow)
-    {
-        if (IsOwner && _respawnPanel != null)
+        if (base.IsOwner && _respawnPanel != null)
         {
-            _respawnPanel.SetActive(!isAliveNow);
+            _respawnPanel.SetActive(!next); 
 
-            if (!isAliveNow) 
+            if (!next)
             {
-                StopAllCoroutines(); 
-                StartCoroutine(ClientTimerRoutine());
+                StopAllCoroutines();
+                StartCoroutine(RespawnTimerRoutine());
             }
         }
     }
 
-    private IEnumerator ClientTimerRoutine()
+    private IEnumerator RespawnTimerRoutine()
     {
         float timeLeft = 3f;
         while (timeLeft > 0)
@@ -88,4 +70,10 @@ public class PlayerView : NetworkBehaviour
             timeLeft -= Time.deltaTime;
         }
     }
+
+    private void OnAmmoChanged(int prev, int next, bool asServer) => UpdateAmmoUI(next);
+
+    public void UpdateAmmoUI(int value) { if (_ammoText != null) _ammoText.text = $"Ammo: {value}"; }
+    public void UpdateHpUI(int value) { if (_hpText != null) _hpText.text = $"HP: {value}"; }
+    public void UpdateNicknameUI(string value) { if (_nicknameText != null) _nicknameText.text = value; }
 }

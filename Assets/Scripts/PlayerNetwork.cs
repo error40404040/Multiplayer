@@ -1,89 +1,150 @@
-using Unity.Collections;
-using Unity.Netcode;
+using FishNet.Object;
+using FishNet.Object.Synchronizing;
+using TMPro;
 using UnityEngine;
 using System.Collections;
 
 public class PlayerNetwork : NetworkBehaviour
 {
-    public NetworkVariable<FixedString32Bytes> Nickname = new(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
-    public NetworkVariable<int> HP = new(100, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
-    public NetworkVariable<bool> IsAlive = new(true, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+    public readonly SyncVar<int> HP = new SyncVar<int>(100);
+    public readonly SyncVar<bool> IsAlive = new SyncVar<bool>(true);
+    public readonly SyncVar<string> Nickname = new SyncVar<string>("");
 
-    public override void OnNetworkSpawn()
+    [SerializeField] private GameObject _visualModel;
+    [SerializeField] private GameObject _uiCanvas;
+    [SerializeField] private TMP_Text _hpText;
+    [SerializeField] private TMP_Text _nicknameText;
+
+    private bool _isInitialized = false;
+    private bool _isRespawning = false; 
+
+    public override void OnStartNetwork()
     {
-        if (IsOwner)
+        HP.OnChange += OnHpChanged;
+        Nickname.OnChange += OnNicknameChanged;
+        IsAlive.OnChange += OnIsAliveChanged;
+    }
+
+    public override void OnStartClient()
+    {
+        base.OnStartClient();
+
+        HP.OnChange += OnHpChanged;
+        Nickname.OnChange += OnNicknameChanged;
+        IsAlive.OnChange += OnIsAliveChanged;
+
+        if (base.IsOwner)
         {
-            SubmitNicknameServerRpc(ConnectionUI.PlayerNickname);
-            MoveToPoint();
+            SetNicknameServerRpc(ConnectionUI.PlayerNickname);
         }
 
-        HP.OnValueChanged += OnHpChanged;
-        IsAlive.OnValueChanged += OnIsAliveChanged;
-
-        OnIsAliveChanged(true, IsAlive.Value);
+        UpdateHpUI(HP.Value);
+        UpdateVisuals(IsAlive.Value);
+        if (!string.IsNullOrEmpty(Nickname.Value)) UpdateNicknameUI(Nickname.Value);
     }
 
-    public override void OnNetworkDespawn()
+    private IEnumerator InitializeLocalPlayer()
     {
-        HP.OnValueChanged -= OnHpChanged;
-        IsAlive.OnValueChanged -= OnIsAliveChanged;
-    }
+        yield return null;
 
-    private void MoveToPoint()
-    {
-        PlayerSpawnPoint[] points = Object.FindObjectsByType<PlayerSpawnPoint>(FindObjectsSortMode.None);
-        Vector3 finalPos = new Vector3(Random.Range(-2, 2), 1, 0); 
-
-        if (points.Length > 0)
+        if (base.Owner.IsLocalClient && base.IsClientInitialized)
         {
-            finalPos = points[Random.Range(0, points.Length)].transform.position;
-            finalPos += new Vector3(Random.Range(-0.5f, 0.5f), 0, Random.Range(-0.5f, 0.5f));
+            SetNicknameServerRpc(ConnectionUI.PlayerNickname);
+            UpdateNicknameUI(ConnectionUI.PlayerNickname);
         }
-
-        var cc = GetComponent<CharacterController>();
-        if (cc != null) cc.enabled = false;
-        transform.position = finalPos;
-        if (cc != null) cc.enabled = true;
     }
 
-    [ServerRpc(RequireOwnership = false)]
-    private void SubmitNicknameServerRpc(string nickname)
+    public override void OnStopNetwork()
     {
-        Nickname.Value = string.IsNullOrWhiteSpace(nickname) ? $"Player_{OwnerClientId}" : nickname.Trim();
+        HP.OnChange -= OnHpChanged;
+        Nickname.OnChange -= OnNicknameChanged;
+        IsAlive.OnChange -= OnIsAliveChanged;
     }
 
-    private void OnHpChanged(int prev, int next)
+    private void OnHpChanged(int prev, int next, bool asServer)
     {
-        if (!IsServer) return;
-        if (next <= 0 && IsAlive.Value)
+        UpdateHpUI(next);
+
+        if (asServer && next <= 0 && IsAlive.Value && !_isRespawning)
         {
             IsAlive.Value = false;
-            StartCoroutine(RespawnTimer());
+            _isRespawning = true;
+            StartCoroutine(RespawnRoutine());
         }
     }
 
-    private IEnumerator RespawnTimer()
+    private IEnumerator RespawnRoutine()
     {
-        yield return new WaitForSeconds(3f);
-        HP.Value = 100;
-        GetComponent<PlayerShooting>().Ammo.Value = 30;
-        IsAlive.Value = true;
+        if (base.IsServerInitialized)
+        {
+            GameObject[] spawnPoints = GameObject.FindGameObjectsWithTag("Respawn");
+            Vector3 spawnPos = Vector3.up;
+            if (spawnPoints.Length > 0)
+            {
+                spawnPos = spawnPoints[Random.Range(0, spawnPoints.Length)].transform.position;
+            }
+
+            ForceTeleportRpc(spawnPos);
+
+            yield return new WaitForSeconds(3f);
+
+            HP.Value = 100;
+            if (TryGetComponent(out PlayerShooting shooting))
+            {
+                shooting.Ammo.Value = 10;
+            }
+
+            IsAlive.Value = true; 
+            _isRespawning = false;
+        }
     }
 
-    private void OnIsAliveChanged(bool prev, bool isAlive)
+    private void OnIsAliveChanged(bool prev, bool next, bool asServer)
     {
-        Renderer[] rends = GetComponentsInChildren<Renderer>();
-        foreach (var r in rends) r.enabled = isAlive;
+        UpdateVisuals(next);
+    }
 
-        Canvas playerCanvas = GetComponentInChildren<Canvas>();
-        if (playerCanvas != null) playerCanvas.enabled = isAlive;
+    private void OnNicknameChanged(string prev, string next, bool asServer) => UpdateNicknameUI(next);
+
+    private void UpdateHpUI(int value) { if (_hpText != null) _hpText.text = $"HP: {value}"; }
+
+    private void UpdateNicknameUI(string value)
+    {
+        string finalName = string.IsNullOrEmpty(value) ? "Player" : value;
+        if (_nicknameText != null) _nicknameText.text = finalName;
+    }
+
+    private void UpdateVisuals(bool isVisible)
+    {
+        Renderer[] renderers = GetComponentsInChildren<Renderer>();
+        foreach (var r in renderers)
+        {
+            r.enabled = isVisible;
+        }
+
+        if (_uiCanvas != null)
+            _uiCanvas.SetActive(isVisible);
 
         var cc = GetComponent<CharacterController>();
-        if (cc != null) cc.enabled = isAlive;
+        if (cc != null)
+            cc.enabled = isVisible;
+    }
 
-        if (IsOwner && isAlive)
-        {
-            MoveToPoint();
-        }
+    [ServerRpc]
+    public void SetNicknameServerRpc(string nickname)
+    {
+        if (!string.IsNullOrEmpty(nickname))
+            Nickname.Value = nickname;
+    }
+
+    [ObserversRpc]
+    public void ForceTeleportRpc(Vector3 newPos)
+    {
+        var cc = GetComponent<CharacterController>();
+        if (cc != null) cc.enabled = false;
+
+        transform.position = newPos;
+
+        if (cc != null) cc.enabled = true;
     }
 }

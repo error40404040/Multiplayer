@@ -1,37 +1,30 @@
-using Unity.Netcode;
-using System.Collections;
+using FishNet.Object;
 using UnityEngine;
 
 public class HealthPickup : NetworkBehaviour
 {
     [SerializeField] private int _healAmount = 30;
     private PickupManager _manager;
-    private Vector3 _spawnPosition;
+    private bool _isPickedUp = false;
 
-    public void Init(PickupManager manager)
-    {
-        _manager = manager;
-        _spawnPosition = transform.position;
-    }
+    public void Init(PickupManager manager) => _manager = manager;
 
     private void OnTriggerEnter(Collider other)
     {
-        if (!IsServer) return;
+        if (!base.IsServerInitialized) return;
+        if (_isPickedUp) return;
 
         var player = other.GetComponent<PlayerNetwork>();
-        if (player == null) return;
-
-        if (!player.IsAlive.Value) return;
-
-        if (player.HP.Value >= 100) return;
-
-        player.HP.Value = Mathf.Min(100, player.HP.Value + _healAmount);
-
-        if (_manager != null)
+        if (player != null && player.IsAlive.Value && player.HP.Value < 100)
         {
-            _manager.OnPickedUp(_spawnPosition);
-        }
+            _isPickedUp = true;
+            int newHp = Mathf.Min(100, player.HP.Value + _healAmount);
+            player.HP.Value = newHp;
 
-        GetComponent<NetworkObject>().Despawn(true);
+            if (_manager != null)
+                _manager.OnPickedUp(transform.position);
+
+            base.Despawn();
+        }
     }
 }

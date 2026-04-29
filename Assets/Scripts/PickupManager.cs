@@ -1,43 +1,64 @@
-using Unity.Netcode;
+using FishNet;
+using FishNet.Object;
 using UnityEngine;
 using System.Collections;
+using System.Collections.Generic;
 
 public class PickupManager : MonoBehaviour
 {
-    [SerializeField] private GameObject _healthPickupPrefab;
-    [SerializeField] private Transform[] _spawnPoints; 
-    [SerializeField] private float _respawnDelay = 10f;
+    [SerializeField] private GameObject _pickupPrefab;
+    [SerializeField] private Transform[] _spawnPoints;
+
+    private List<Vector3> _availablePoints = new List<Vector3>();
+    private bool _isSubscribed = false;
 
     private void Start()
     {
-        NetworkManager.Singleton.OnServerStarted += OnServerStarted;
+        if (InstanceFinder.ServerManager != null)
+        {
+            InstanceFinder.ServerManager.OnServerConnectionState += OnServerState;
+            _isSubscribed = true;
+        }
+
+        foreach (var point in _spawnPoints)
+            if (point != null)
+                _availablePoints.Add(point.position);
     }
 
-    private void OnServerStarted()
+    private void OnDestroy()
     {
-        foreach (var point in _spawnPoints)
+        if (_isSubscribed && InstanceFinder.ServerManager != null)
+            InstanceFinder.ServerManager.OnServerConnectionState -= OnServerState;
+    }
+
+    private void OnServerState(FishNet.Transporting.ServerConnectionStateArgs args)
+    {
+        if (args.ConnectionState == FishNet.Transporting.LocalConnectionState.Started)
         {
-            SpawnPickup(point.position);
+            foreach (var pos in _availablePoints)
+                SpawnPickup(pos);
         }
     }
 
-    public void OnPickedUp(Vector3 position)
+    public void OnPickedUp(Vector3 pos) => StartCoroutine(RespawnDelay(pos));
+
+    private IEnumerator RespawnDelay(Vector3 pos)
     {
-        StartCoroutine(RespawnAfterDelay(position));
+        yield return new WaitForSeconds(10f);
+
+        if (_availablePoints.Contains(pos))
+            SpawnPickup(pos);
     }
 
-    private IEnumerator RespawnAfterDelay(Vector3 position)
+    private void SpawnPickup(Vector3 pos)
     {
-        yield return new WaitForSeconds(_respawnDelay);
-        SpawnPickup(position);
-    }
+        if (!InstanceFinder.ServerManager.Started) return;
 
-    private void SpawnPickup(Vector3 position)
-    {
-        GameObject go = Instantiate(_healthPickupPrefab, position, Quaternion.identity);
+        GameObject go = Instantiate(_pickupPrefab, pos, Quaternion.identity);
+        var pickup = go.GetComponent<HealthPickup>();
+        if (pickup != null)
+            pickup.Init(this);
 
-        go.GetComponent<HealthPickup>().Init(this);
-
-        go.GetComponent<NetworkObject>().Spawn();
+        InstanceFinder.ServerManager.Spawn(go);
     }
 }
