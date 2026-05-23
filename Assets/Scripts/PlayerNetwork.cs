@@ -9,6 +9,7 @@ public class PlayerNetwork : NetworkBehaviour
     public readonly SyncVar<int> HP = new SyncVar<int>(100);
     public readonly SyncVar<bool> IsAlive = new SyncVar<bool>(true);
     public readonly SyncVar<string> Nickname = new SyncVar<string>("");
+    public readonly SyncVar<int> Score = new SyncVar<int>(0);
 
     [SerializeField] private GameObject _visualModel;
     [SerializeField] private GameObject _uiCanvas;
@@ -16,22 +17,39 @@ public class PlayerNetwork : NetworkBehaviour
     [SerializeField] private TMP_Text _nicknameText;
 
     private bool _isInitialized = false;
-    private bool _isRespawning = false; 
+    private bool _isRespawning = false;
 
     public override void OnStartNetwork()
     {
+        base.OnStartNetwork();
         HP.OnChange += OnHpChanged;
         Nickname.OnChange += OnNicknameChanged;
         IsAlive.OnChange += OnIsAliveChanged;
+    }
+
+    public override void OnStartServer()
+    {
+        base.OnStartServer();
+
+        GameObject[] spawnPoints = GameObject.FindGameObjectsWithTag("Respawn");
+        if (spawnPoints != null && spawnPoints.Length > 0)
+        {
+            Vector3 spawnPos = spawnPoints[Random.Range(0, spawnPoints.Length)].transform.position;
+            spawnPos += new Vector3(Random.Range(-0.5f, 0.5f), 0, Random.Range(-0.5f, 0.5f));
+
+            var cc = GetComponent<CharacterController>();
+            if (cc != null) cc.enabled = false;
+            transform.position = spawnPos;
+            if (cc != null) cc.enabled = true;
+        }
+
+        
     }
 
     public override void OnStartClient()
     {
         base.OnStartClient();
 
-        HP.OnChange += OnHpChanged;
-        Nickname.OnChange += OnNicknameChanged;
-        IsAlive.OnChange += OnIsAliveChanged;
 
         if (base.IsOwner)
         {
@@ -43,22 +61,13 @@ public class PlayerNetwork : NetworkBehaviour
         if (!string.IsNullOrEmpty(Nickname.Value)) UpdateNicknameUI(Nickname.Value);
     }
 
-    private IEnumerator InitializeLocalPlayer()
-    {
-        yield return null;
-
-        if (base.Owner.IsLocalClient && base.IsClientInitialized)
-        {
-            SetNicknameServerRpc(ConnectionUI.PlayerNickname);
-            UpdateNicknameUI(ConnectionUI.PlayerNickname);
-        }
-    }
-
     public override void OnStopNetwork()
     {
+        base.OnStopNetwork();
         HP.OnChange -= OnHpChanged;
         Nickname.OnChange -= OnNicknameChanged;
         IsAlive.OnChange -= OnIsAliveChanged;
+
     }
 
     private void OnHpChanged(int prev, int next, bool asServer)
@@ -79,7 +88,7 @@ public class PlayerNetwork : NetworkBehaviour
         {
             GameObject[] spawnPoints = GameObject.FindGameObjectsWithTag("Respawn");
             Vector3 spawnPos = Vector3.up;
-            if (spawnPoints.Length > 0)
+            if (spawnPoints != null && spawnPoints.Length > 0)
             {
                 spawnPos = spawnPoints[Random.Range(0, spawnPoints.Length)].transform.position;
             }
@@ -88,14 +97,17 @@ public class PlayerNetwork : NetworkBehaviour
 
             yield return new WaitForSeconds(3f);
 
-            HP.Value = 100;
-            if (TryGetComponent(out PlayerShooting shooting))
+            if (base.IsServerInitialized)
             {
-                shooting.Ammo.Value = 10;
-            }
+                HP.Value = 100;
+                if (TryGetComponent(out PlayerShooting shooting))
+                {
+                    shooting.Ammo.Value = 10;
+                }
 
-            IsAlive.Value = true; 
-            _isRespawning = false;
+                IsAlive.Value = true; 
+                _isRespawning = false;
+            }
         }
     }
 

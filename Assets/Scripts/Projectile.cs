@@ -1,5 +1,6 @@
-using FishNet.Object;
 using FishNet.Connection;
+using FishNet.Object;
+using System.Linq;
 using UnityEngine;
 
 public class Projectile : NetworkBehaviour
@@ -48,6 +49,14 @@ public class Projectile : NetworkBehaviour
 
             _hasHit = true;
             target.HP.Value = Mathf.Max(0, target.HP.Value - _damage);
+            if (target.HP.Value <= 0)
+            {
+                if (_owner.Objects.Count > 0)
+                {
+                    var shooterNetwork = _owner.Objects.First().GetComponent<PlayerNetwork>();
+                    if (shooterNetwork != null) shooterNetwork.Score.Value++;
+                }
+            }
 
             base.Despawn();
         }

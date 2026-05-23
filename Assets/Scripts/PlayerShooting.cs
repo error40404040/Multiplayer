@@ -17,6 +17,7 @@ public class PlayerShooting : NetworkBehaviour
 
     private float _nextShotTime;
     private PlayerNetwork _playerNetwork;
+    private GameManager _gameManager;
     private float _lastRequestTime;
     private const float REQUEST_COOLDOWN = 0.1f;
 
@@ -27,6 +28,9 @@ public class PlayerShooting : NetworkBehaviour
 
     public override void OnStartNetwork()
     {
+        base.OnStartNetwork();
+        _gameManager = Object.FindAnyObjectByType<GameManager>();
+
         if (base.Owner.IsLocalClient && _playerNetwork != null)
         {
             _playerNetwork.IsAlive.OnChange += OnAliveChanged;
@@ -55,6 +59,9 @@ public class PlayerShooting : NetworkBehaviour
         if (!base.Owner.IsLocalClient) return;
         if (!_playerNetwork.IsAlive.Value) return;
         if (_playerNetwork.HP.Value <= 0) return;
+
+        if (_gameManager == null || _gameManager.CurrentState.Value != GameManager.GameState.InProgress) return;
+
         if (Time.time < _lastRequestTime + REQUEST_COOLDOWN) return;
 
         if ((Keyboard.current.spaceKey.wasPressedThisFrame || Mouse.current.leftButton.wasPressedThisFrame) && Ammo.Value > 0)
@@ -67,6 +74,8 @@ public class PlayerShooting : NetworkBehaviour
     [ServerRpc]
     private void ShootServerRpc(Vector3 pos, Vector3 dir)
     {
+        if (_gameManager == null || _gameManager.CurrentState.Value != GameManager.GameState.InProgress) return;
+
         if (Time.time < _nextShotTime + _cooldown) return;
         if (Ammo.Value <= 0) return;
         if (!_playerNetwork.IsAlive.Value) return;

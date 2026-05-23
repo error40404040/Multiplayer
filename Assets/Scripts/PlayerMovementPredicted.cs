@@ -27,7 +27,7 @@ public class PlayerMovementPredicted : NetworkBehaviour
     [SerializeField] private float _speed = 5f;
     private CharacterController _cc;
     private PlayerNetwork _playerNetwork;
-
+    private GameManager _gameManager;
     private void Awake()
     {
         _cc = GetComponent<CharacterController>();
@@ -36,7 +36,10 @@ public class PlayerMovementPredicted : NetworkBehaviour
 
     public override void OnStartNetwork()
     {
+        base.OnStartNetwork();
         base.TimeManager.OnTick += OnTick;
+
+        _gameManager = Object.FindAnyObjectByType<GameManager>();
     }
 
     public override void OnStopNetwork()
@@ -59,7 +62,6 @@ public class PlayerMovementPredicted : NetworkBehaviour
         {
             Replicate(default);
         }
-
     }
 
     public override void CreateReconcile()
@@ -72,6 +74,8 @@ public class PlayerMovementPredicted : NetworkBehaviour
     private void Replicate(MoveData md, ReplicateState state = ReplicateState.Invalid, Channel channel = Channel.Unreliable)
     {
         if (!_playerNetwork.IsAlive.Value) return;
+
+        if (_gameManager == null || _gameManager.CurrentState.Value != GameManager.GameState.InProgress) return;
 
         Vector3 move = new Vector3(md.Horizontal, 0f, md.Vertical);
         if (move.magnitude > 0.1f)
